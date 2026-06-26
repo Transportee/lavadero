@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🚗 AquaExpress - Fila Virtual de Espera</title>
+
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- SweetAlert2 -->
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<!-- Iconos (opcional, para detalles bonitos) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<!-- Nuestro CSS propio -->
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-gradient min-h-screen">
+
+  <!-- ============ HEADER ============ -->
+  <header class="text-center py-8 px-4">
+    <h1 class="text-4xl md:text-5xl font-extrabold text-white drop-shadow-lg">🚗💦 AquaExpress</h1>
+    <p class="text-white/80 mt-2 text-lg">Sistema de Fila Virtual de Espera</p>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 pb-16 space-y-10">
+
+    <!-- ============ SECCIÓN 1: FORMULARIO KIOSCO ============ -->
+    <section class="card">
+      <h2 class="card-title">
+        <span class="emoji">📝</span> Sumate a la fila
+      </h2>
+      <form id="form-fila" class="grid md:grid-cols-3 gap-4 mt-4">
+        <div class="flex flex-col gap-1">
+          <label for="patente" class="label">Patente</label>
+          <input
+            type="text"
+            id="patente"
+            placeholder="Ej: AB123CD"
+            maxlength="10"
+            class="input-field uppercase"
+            autocomplete="off"
+            required
+          >
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label for="servicio" class="label">Servicio</label>
+          <select id="servicio" class="input-field" required>
+            <option value="">Seleccioná un servicio...</option>
+          </select>
+        </div>
+
+        <div class="flex flex-col justify-end">
+          <button type="submit" class="btn-primary">
+            ➕ Agregarme a la fila
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============ SECCIÓN 2: PANTALLA PÚBLICA DE ESPERA ============ -->
+    <section class="card">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h2 class="card-title">
+          <span class="emoji">⏳</span> Fila de espera en vivo
+        </h2>
+        <span id="ultima-actualizacion" class="text-sm text-gray-400 italic"></span>
+      </div>
+
+      <div id="contenedor-fila" class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <!-- Las tarjetas de la fila se inyectan acá por JS -->
+      </div>
+
+      <p id="fila-vacia" class="text-center text-gray-400 py-10 hidden">
+        🎉 No hay vehículos esperando en este momento.
+      </p>
+    </section>
+
+    <!-- ============ SECCIÓN 3: PANEL DEL OPERADOR ============ -->
+    <section class="card border-dashed">
+      <button id="toggle-panel" class="flex w-full items-center justify-between text-left">
+        <h2 class="card-title mb-0">
+          <span class="emoji">🔧</span> Panel del Operador
+        </h2>
+        <span id="toggle-icon" class="text-2xl transition-transform">▼</span>
+      </button>
+
+      <div id="panel-operador" class="mt-5 space-y-5 hidden">
+        <div class="flex flex-col sm:flex-row gap-3">
+          <button id="btn-atender" class="btn-success flex-1">
+            ✅ Atender Siguiente
+          </button>
+          <button id="btn-reset" class="btn-danger flex-1">
+            🗑️ Reiniciar Fila (Borrar Todo)
+          </button>
+        </div>
+
+        <hr class="border-gray-200">
+
+        <div>
+          <h3 class="font-semibold text-gray-700 mb-2">Estado de Servicios</h3>
+          <div id="lista-servicios" class="grid gap-2 sm:grid-cols-2">
+            <!-- Lista de servicios con su estado, inyectada por JS -->
+          </div>
+        </div>
+
+        <hr class="border-gray-200">
+
+        <div>
+          <h3 class="font-semibold text-gray-700 mb-2">Historial de Atendidos</h3>
+          <div id="lista-atendidos" class="space-y-2 max-h-60 overflow-y-auto pr-2">
+            <!-- Historial inyectado por JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="text-center text-white/70 py-6 text-sm">
+    Hecho con 💙 para el Caso 13.3 — Datos guardados en localStorage del navegador
+  </footer>
+
+  <!-- Nuestra lógica -->
+  <script src="app.js"></script>
+</body>
+</html>
