@@ -1,365 +1,198 @@
-/* ===========================================================
-   APP.JS - Sistema de Fila Virtual de Espera (AquaExpress)
-   Caso 13.3 - Lavadero de Vehículos
-   Toda la "base de datos" se simula con localStorage.
-   =========================================================== */
+/* =============================================
+   AutoWash · Fila Virtual · app.js
+   ============================================= */
 
-// -----------------------------------------------------------
-// 1. CLAVES DE LOCALSTORAGE Y DATOS INICIALES
-// -----------------------------------------------------------
-const KEY_SERVICIOS = "lavadero_servicios";
-const KEY_FILA = "lavadero_fila";
+(() => {
+    'use strict';
 
-// Servicios precargados (solo se usan si no existen todavía)
-const SERVICIOS_INICIALES = [
-  { id: 1, nombre: "Lavado Simple",               tiempo: 20, activo: true },
-  { id: 2, nombre: "Lavado Completo + Encerado",  tiempo: 40, activo: true },
-  { id: 3, nombre: "Limpieza de Interior",        tiempo: 30, activo: true },
-  { id: 4, nombre: "Lavado Premium + Motor",       tiempo: 60, activo: true },
-];
+    // --- Refs DOM ---
+    const formFila       = document.getElementById('form-fila');
+    const panelRegistro  = document.getElementById('panel-registro');
+    const panelEstado    = document.getElementById('panel-estado');
+    const btnAgregar     = document.getElementById('btn-agregar');
+    const btnCancelar    = document.getElementById('btn-cancelar');
+    const formError      = document.getElementById('form-error');
+    const statPosicion   = document.getElementById('stat-posicion');
+    const statTiempo     = document.getElementById('stat-tiempo');
+    const statusMensaje  = document.getElementById('status-mensaje');
 
-/**
- * Inicializa el localStorage con datos de ejemplo si todavía no existen.
- * Esto simula la creación de las tablas "Servicios" y "FilaEspera".
- */
-function inicializarDatos() {
-  if (!localStorage.getItem(KEY_SERVICIOS)) {
-    localStorage.setItem(KEY_SERVICIOS, JSON.stringify(SERVICIOS_INICIALES));
-  }
-  if (!localStorage.getItem(KEY_FILA)) {
-    localStorage.setItem(KEY_FILA, JSON.stringify([]));
-  }
-}
+    // Elementos de loading del botón
+    const btnText   = btnAgregar.querySelector('.btn-text');
+    const btnLoader = btnAgregar.querySelector('.btn-loader');
 
-// -----------------------------------------------------------
-// 2. FUNCIONES "DE BASE DE DATOS" (leer / escribir localStorage)
-// -----------------------------------------------------------
-function obtenerServicios() {
-  return JSON.parse(localStorage.getItem(KEY_SERVICIOS)) || [];
-}
+    // Estado de la app
+    let patenteActiva = null;
+    let pollingTimer  = null;
 
-function guardarServicios(servicios) {
-  localStorage.setItem(KEY_SERVICIOS, JSON.stringify(servicios));
-}
+    // ---------------------------------------------------
+    // Utilidades
+    // ---------------------------------------------------
 
-function obtenerFila() {
-  return JSON.parse(localStorage.getItem(KEY_FILA)) || [];
-}
-
-function guardarFila(fila) {
-  localStorage.setItem(KEY_FILA, JSON.stringify(fila));
-}
-
-// -----------------------------------------------------------
-// 3. RENDERIZADO DEL SELECT DE SERVICIOS (solo activos)
-// -----------------------------------------------------------
-function renderSelectServicios() {
-  const select = document.getElementById("servicio");
-  const servicios = obtenerServicios();
-  const activos = servicios.filter((s) => s.activo);
-
-  // Limpiamos dejando solo la opción por defecto
-  select.innerHTML = '<option value="">Seleccioná un servicio...</option>';
-
-  activos.forEach((s) => {
-    const option = document.createElement("option");
-    option.value = s.id;
-    option.textContent = `${s.nombre} (${s.tiempo} min)`;
-    select.appendChild(option);
-  });
-}
-
-// -----------------------------------------------------------
-// 4. RENDERIZADO DE LA FILA DE ESPERA (pantalla pública)
-// -----------------------------------------------------------
-function renderFila() {
-  const contenedor = document.getElementById("contenedor-fila");
-  const mensajeVacio = document.getElementById("fila-vacia");
-
-  const fila = obtenerFila().filter((v) => v.estado === "en espera");
-
-  contenedor.innerHTML = "";
-
-  if (fila.length === 0) {
-    mensajeVacio.classList.remove("hidden");
-  } else {
-    mensajeVacio.classList.add("hidden");
-
-    fila.forEach((vehiculo, index) => {
-      const esPrimero = index === 0;
-      const tarjeta = document.createElement("div");
-      tarjeta.className = `tarjeta-fila ${esPrimero ? "primero" : ""}`;
-
-      tarjeta.innerHTML = `
-        <div class="posicion">${index + 1}</div>
-        <p class="patente-grande">${vehiculo.patente}</p>
-        <p class="detalle">🧽 ${vehiculo.servicioNombre} (${vehiculo.servicioTiempo} min)</p>
-        <p class="detalle">🕐 Ingresó: ${vehiculo.horaEntrada}</p>
-        <span class="badge-tiempo">⏳ Espera estimada: ${vehiculo.tiempoEsperaCalculado} min</span>
-      `;
-
-      contenedor.appendChild(tarjeta);
-    });
-  }
-
-  // Actualizamos la hora de última actualización (feedback visual)
-  const ahora = new Date().toLocaleTimeString("es-AR");
-  document.getElementById("ultima-actualizacion").textContent =
-    `Actualizado a las ${ahora}`;
-}
-
-// -----------------------------------------------------------
-// 5. RENDERIZADO DEL PANEL DE OPERADOR
-// -----------------------------------------------------------
-function renderListaServicios() {
-  const contenedor = document.getElementById("lista-servicios");
-  const servicios = obtenerServicios();
-
-  contenedor.innerHTML = "";
-  servicios.forEach((s) => {
-    const item = document.createElement("div");
-    item.className = "servicio-item";
-    item.innerHTML = `
-      <span>${s.nombre} <span class="text-gray-400">(${s.tiempo} min)</span></span>
-      <span class="estado-pill ${s.activo ? "activo" : "inactivo"}">
-        ${s.activo ? "Activo" : "Inactivo"}
-      </span>
-    `;
-    contenedor.appendChild(item);
-  });
-}
-
-function renderHistorialAtendidos() {
-  const contenedor = document.getElementById("lista-atendidos");
-  const atendidos = obtenerFila()
-    .filter((v) => v.estado === "atendido")
-    .reverse(); // los más recientes primero
-
-  contenedor.innerHTML = "";
-
-  if (atendidos.length === 0) {
-    contenedor.innerHTML = `<p class="text-gray-400 text-sm italic">Todavía no se atendió a ningún vehículo.</p>`;
-    return;
-  }
-
-  atendidos.forEach((v) => {
-    const item = document.createElement("div");
-    item.className = "atendido-item";
-    item.innerHTML = `
-      <span>✅ <strong>${v.patente}</strong> - ${v.servicioNombre}</span>
-      <span class="text-gray-400">${v.horaEntrada}</span>
-    `;
-    contenedor.appendChild(item);
-  });
-}
-
-/**
- * Refresca TODA la interfaz (fila pública + panel operador).
- */
-function renderTodo() {
-  renderFila();
-  renderListaServicios();
-  renderHistorialAtendidos();
-}
-
-// -----------------------------------------------------------
-// 6. LÓGICA PRINCIPAL: AGREGAR VEHÍCULO A LA FILA
-// -----------------------------------------------------------
-document.getElementById("form-fila").addEventListener("submit", function (e) {
-  e.preventDefault();
-
-  const inputPatente = document.getElementById("patente");
-  const selectServicio = document.getElementById("servicio");
-
-  const patente = inputPatente.value.trim().toUpperCase();
-  const servicioId = parseInt(selectServicio.value);
-
-  // --- Validación básica de campos vacíos ---
-  if (!patente || !servicioId) {
-    Swal.fire({
-      icon: "warning",
-      title: "Faltan datos",
-      text: "Por favor completá la patente y seleccioná un servicio.",
-      confirmButtonColor: "#2563eb",
-    });
-    return;
-  }
-
-  // --- VALIDACIÓN 1: el servicio debe existir y estar ACTIVO ---
-  const servicios = obtenerServicios();
-  const servicioSeleccionado = servicios.find((s) => s.id === servicioId);
-
-  if (!servicioSeleccionado || !servicioSeleccionado.activo) {
-    Swal.fire({
-      icon: "error",
-      title: "Servicio no disponible",
-      text: "El servicio seleccionado no existe o está desactivado en este momento.",
-      confirmButtonColor: "#dc2626",
-    });
-    return;
-  }
-
-  // --- VALIDACIÓN 2: la patente no puede estar ya "en espera" ---
-  const fila = obtenerFila();
-  const yaEnFila = fila.some(
-    (v) => v.patente === patente && v.estado === "en espera"
-  );
-
-  if (yaEnFila) {
-    Swal.fire({
-      icon: "error",
-      title: "Vehículo ya en cola",
-      text: `La patente ${patente} ya se encuentra esperando en la fila.`,
-      confirmButtonColor: "#dc2626",
-    });
-    return;
-  }
-
-  // --- PROCESAMIENTO: calcular tiempo de espera acumulado ---
-  // Solo se cuentan los vehículos que están "en espera" (los que están adelante).
-  const enEspera = fila.filter((v) => v.estado === "en espera");
-  const tiempoAcumulado = enEspera.reduce(
-    (total, v) => total + v.servicioTiempo,
-    0
-  );
-
-  const ahora = new Date();
-  const horaEntrada = ahora.toLocaleTimeString("es-AR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  // --- Construimos el nuevo registro de la fila ---
-  const nuevoRegistro = {
-    id: Date.now(), // id autoincremental simulado con timestamp
-    patente: patente,
-    servicioId: servicioSeleccionado.id,
-    servicioNombre: servicioSeleccionado.nombre,
-    servicioTiempo: servicioSeleccionado.tiempo,
-    horaEntrada: horaEntrada,
-    tiempoEsperaCalculado: tiempoAcumulado, // tiempo acumulado de los que están adelante
-    estado: "en espera",
-  };
-
-  // --- PERSISTENCIA: guardamos en localStorage ---
-  fila.push(nuevoRegistro);
-  guardarFila(fila);
-
-  // --- Refrescamos la interfaz ---
-  renderTodo();
-
-  // --- Posición del nuevo vehículo (para el mensaje de éxito) ---
-  const posicion = enEspera.length + 1;
-
-  // --- FEEDBACK: SweetAlert2 de éxito ---
-  Swal.fire({
-    icon: "success",
-    title: "¡Registrado! 🎉",
-    html: `Tu posición es la <strong>${posicion}</strong><br>
-           Tu tiempo estimado de espera es de <strong>${tiempoAcumulado} minutos</strong>.`,
-    confirmButtonColor: "#16a34a",
-  });
-
-  // Limpiamos el formulario
-  inputPatente.value = "";
-  selectServicio.value = "";
-});
-
-// Forzar mayúsculas mientras el usuario escribe la patente
-document.getElementById("patente").addEventListener("input", function () {
-  this.value = this.value.toUpperCase();
-});
-
-// -----------------------------------------------------------
-// 7. PANEL DEL OPERADOR: ATENDER SIGUIENTE
-// -----------------------------------------------------------
-document.getElementById("btn-atender").addEventListener("click", function () {
-  const fila = obtenerFila();
-  const enEspera = fila.filter((v) => v.estado === "en espera");
-
-  if (enEspera.length === 0) {
-    Swal.fire({
-      icon: "info",
-      title: "Sin vehículos en espera",
-      text: "No hay ningún vehículo en la fila para atender.",
-      confirmButtonColor: "#2563eb",
-    });
-    return;
-  }
-
-  // El primero de la fila (el más antiguo en espera)
-  const primero = enEspera[0];
-
-  // Buscamos su índice real dentro del array completo y cambiamos su estado
-  const index = fila.findIndex((v) => v.id === primero.id);
-  fila[index].estado = "atendido";
-
-  guardarFila(fila);
-  renderTodo();
-
-  Swal.fire({
-    icon: "success",
-    title: "Vehículo atendido ✅",
-    text: `Se atendió a la patente ${primero.patente} (${primero.servicioNombre}).`,
-    confirmButtonColor: "#16a34a",
-    timer: 2500,
-    timerProgressBar: true,
-  });
-});
-
-// -----------------------------------------------------------
-// 8. PANEL DEL OPERADOR: REINICIAR FILA (borrar todo)
-// -----------------------------------------------------------
-document.getElementById("btn-reset").addEventListener("click", function () {
-  Swal.fire({
-    icon: "warning",
-    title: "¿Reiniciar toda la fila?",
-    text: "Esto borrará todos los registros de espera e historial. No afecta los servicios.",
-    showCancelButton: true,
-    confirmButtonText: "Sí, borrar todo",
-    cancelButtonText: "Cancelar",
-    confirmButtonColor: "#dc2626",
-    cancelButtonColor: "#64748b",
-  }).then((resultado) => {
-    if (resultado.isConfirmed) {
-      guardarFila([]);
-      renderTodo();
-      Swal.fire({
-        icon: "success",
-        title: "Fila reiniciada",
-        confirmButtonColor: "#16a34a",
-        timer: 1800,
-        timerProgressBar: true,
-      });
+    function mostrarError(msg) {
+        formError.textContent = msg;
+        formError.hidden = false;
     }
-  });
-});
 
-// -----------------------------------------------------------
-// 9. MOSTRAR / OCULTAR PANEL DEL OPERADOR
-// -----------------------------------------------------------
-document.getElementById("toggle-panel").addEventListener("click", function () {
-  const panel = document.getElementById("panel-operador");
-  const icono = document.getElementById("toggle-icon");
+    function ocultarError() {
+        formError.hidden = true;
+        formError.textContent = '';
+    }
 
-  panel.classList.toggle("hidden");
-  icono.style.transform = panel.classList.contains("hidden")
-    ? "rotate(0deg)"
-    : "rotate(180deg)";
-});
+    function setLoading(loading) {
+        btnAgregar.disabled = loading;
+        btnText.hidden       = loading;
+        btnLoader.hidden     = !loading;
+    }
 
-// -----------------------------------------------------------
-// 10. ACTUALIZACIÓN AUTOMÁTICA CADA 10 SEGUNDOS
-// -----------------------------------------------------------
-setInterval(() => {
-  renderTodo();
-}, 10000);
+    function animarValor(el, nuevoValor) {
+        if (el.textContent === String(nuevoValor)) return;
+        el.style.opacity = '0';
+        el.style.transform = 'scale(0.85)';
+        setTimeout(() => {
+            el.textContent = nuevoValor;
+            el.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+            el.style.opacity = '1';
+            el.style.transform = 'scale(1)';
+        }, 180);
+    }
 
-// -----------------------------------------------------------
-// 11. INICIALIZACIÓN AL CARGAR LA PÁGINA
-// -----------------------------------------------------------
-document.addEventListener("DOMContentLoaded", function () {
-  inicializarDatos();
-  renderSelectServicios();
-  renderTodo();
-});
+    // ---------------------------------------------------
+    // Mostrar panel de estado con datos
+    // ---------------------------------------------------
+
+    function mostrarPanelEstado(data) {
+        animarValor(statPosicion, data.posicion);
+        animarValor(statTiempo,   data.tiempo_espera);
+        statusMensaje.innerHTML = data.mensaje || '';
+
+        panelRegistro.hidden = true;
+        panelEstado.hidden   = false;
+    }
+
+    // ---------------------------------------------------
+    // Submit del formulario → agregar_fila.php
+    // ---------------------------------------------------
+
+    formFila.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        ocultarError();
+
+        const patente    = document.getElementById('patente').value.trim().toUpperCase();
+        const servicioId = document.getElementById('servicio_id').value;
+
+        // Validaciones front-end básicas
+        if (!patente) {
+            mostrarError('Por favor ingresá la patente de tu vehículo.');
+            document.getElementById('patente').focus();
+            return;
+        }
+        if (patente.length < 5) {
+            mostrarError('La patente parece muy corta. Verificá e intentá de nuevo.');
+            return;
+        }
+        if (!servicioId) {
+            mostrarError('Seleccioná el tipo de servicio que querés.');
+            return;
+        }
+
+        setLoading(true);
+
+        const formData = new FormData();
+        formData.append('patente',    patente);
+        formData.append('servicio_id', servicioId);
+
+        try {
+            const res  = await fetch('agregar_fila.php', { method: 'POST', body: formData });
+            const data = await res.json();
+
+            if (data.status === 'exito') {
+                patenteActiva = patente;
+                mostrarPanelEstado(data);
+                iniciarPolling();
+            } else {
+                mostrarError(data.mensaje || 'Ocurrió un error inesperado. Intentá de nuevo.');
+            }
+        } catch (err) {
+            mostrarError('No se pudo conectar con el servidor. Verificá tu conexión e intentá de nuevo.');
+            console.error('[AutoWash]', err);
+        } finally {
+            setLoading(false);
+        }
+    });
+
+    // ---------------------------------------------------
+    // Auto-actualización cada 10s → obtener_estado.php
+    // ---------------------------------------------------
+
+    function iniciarPolling() {
+        detenerPolling(); // Limpia cualquier intervalo anterior
+        pollingTimer = setInterval(actualizarEstado, 10_000);
+    }
+
+    function detenerPolling() {
+        if (pollingTimer !== null) {
+            clearInterval(pollingTimer);
+            pollingTimer = null;
+        }
+    }
+
+    async function actualizarEstado() {
+        if (!patenteActiva) return;
+
+        try {
+            const url  = `obtener_estado.php?patente=${encodeURIComponent(patenteActiva)}`;
+            const res  = await fetch(url);
+            const data = await res.json();
+
+            if (data.status === 'exito') {
+                animarValor(statPosicion, data.posicion);
+                animarValor(statTiempo,   data.tiempo_espera);
+
+                // Si el vehículo ya fue atendido o cancelado, detener el polling
+                if (data.estado && data.estado !== 'en espera') {
+                    detenerPolling();
+                    statusMensaje.innerHTML = `<h3>✅ ¡Turno completado!</h3><br>Tu vehículo <strong>${patenteActiva}</strong> fue <strong>${data.estado}</strong>. ¡Gracias por elegirnos!`;
+                    document.querySelector('.status-badge').textContent = data.estado === 'atendido' ? 'Completado' : 'Cancelado';
+                    document.querySelector('.status-live-dot').style.background = data.estado === 'atendido' ? 'var(--clr-green)' : 'var(--clr-red)';
+                }
+
+            } else if (data.status === 'no_encontrado') {
+                // Puede que el admin lo haya eliminado
+                detenerPolling();
+            }
+        } catch (err) {
+            // Fallo silencioso en polling — no molestar al usuario
+            console.warn('[AutoWash] Error al actualizar estado:', err);
+        }
+    }
+
+    // ---------------------------------------------------
+    // Botón "Soy otro vehículo" → reset
+    // ---------------------------------------------------
+
+    btnCancelar.addEventListener('click', () => {
+        detenerPolling();
+        patenteActiva = null;
+
+        // Reset formulario
+        formFila.reset();
+        ocultarError();
+        setLoading(false);
+
+        panelEstado.hidden   = true;
+        panelRegistro.hidden = false;
+
+        document.getElementById('patente').focus();
+    });
+
+    // ---------------------------------------------------
+    // Forzar mayúsculas en input de patente en tiempo real
+    // ---------------------------------------------------
+
+    document.getElementById('patente').addEventListener('input', function () {
+        const pos = this.selectionStart;
+        this.value = this.value.toUpperCase();
+        this.setSelectionRange(pos, pos);
+    });
+
+})();
